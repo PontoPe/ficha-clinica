@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mkdir -p /Users/milena/Dropbox/Mac/Desktop/ficha-clinica/.claude)",
+      "mcp__Claude_Preview__preview_start",
+      "Bash(cat)",
+      "Bash(osacompile -o \"/Users/milena/Desktop/Ficha Clínica.app\" /tmp/ficha-clinica-launcher.applescript)",
+      "Bash(cat > *)",
+      "Bash(export PATH=/usr/local/bin:/usr/bin:/bin)",
+      "Bash(/usr/local/bin/npm run *)",
+      "Bash(sleep 5)",
+      "Bash(cat /tmp/ficha-clinica.log)",
+      "Bash(chmod +x /Users/milena/Desktop/iniciar-ficha.sh)"
+    ]
+  }
+}
