@@ -1,8 +1,8 @@
-import { useState, Component } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
+import { useState } from 'react';
 import { FormData } from '../types/form';
-import { buildQRUrl } from '../utils/qrData';
+import { downloadFicha } from '../utils/fichaFile';
 import { useScan } from '../contexts/ScanContext';
+import { usePrivacy } from '../contexts/PrivacyContext';
 import { generateSummary, SummaryItem, Severity } from '../utils/generateSummary';
 import { useDrugInteractions, InteractionState } from '../hooks/useDrugInteractions';
 import { DrugInteraction } from '../services/rxnav';
@@ -601,6 +601,11 @@ function DrugInteractionsCard({ state }: { state: InteractionState }) {
 
       {/* Rodapé */}
       <div className="px-5 py-2.5 bg-slate-50 border-t border-slate-100 flex flex-wrap gap-x-3 gap-y-1 text-xs text-slate-400">
+        {state.onlineDisabled && (
+          <span className="text-slate-500">
+            Somente base local — ative “consultas online” em Privacidade para verificar no RxNav.
+          </span>
+        )}
         {hasLocal && <span>Base clínica odontológica</span>}
         {rxnavError && (
           <span className="text-amber-500">RxNav indisponível — verificar em rxnav.nlm.nih.gov</span>
@@ -836,137 +841,144 @@ function ASACard({ formData }: { formData: FormData }) {
   );
 }
 
-// ── QR Error Boundary ────────────────────────────────────────────────────────
-class QRErrorBoundary extends Component<
-  { children: React.ReactNode; fallback: React.ReactNode },
-  { hasError: boolean }
-> {
-  state = { hasError: false };
-  static getDerivedStateFromError() { return { hasError: true }; }
-  render(): React.ReactNode {
-    return this.state.hasError ? this.props.fallback : this.props.children;
-  }
-}
-
-// ── QR Code para impressão ────────────────────────────────────────────────────
-function QRPrintCard({ formData }: { formData: FormData }) {
-  const url = buildQRUrl(formData);
-  const [copied, setCopied] = useState(false);
-
-  function copyLink() {
-    navigator.clipboard.writeText(url).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }).catch(() => {
-      // Fallback para navegadores sem clipboard API
-      const el = document.createElement('textarea');
-      el.value = url;
-      document.body.appendChild(el);
-      el.select();
-      document.execCommand('copy');
-      document.body.removeChild(el);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  }
-
-  const qrIcon = (
-    <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 text-slate-500 flex-shrink-0">
-      <path fillRule="evenodd" d="M3 4a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H4a1 1 0 01-1-1V4zm2 2V5h1v1H5zm-2 7a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H4a1 1 0 01-1-1v-3zm2 2v-1h1v1H5zm7-12a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1V4zm2 2V5h1v1h-1zM9 9a1 1 0 000 2h1a1 1 0 100-2H9zm4 0a1 1 0 000 2h1v1a1 1 0 102 0v-1h1a1 1 0 100-2h-1V9a1 1 0 10-2 0v1h-1V9zm1 4a1 1 0 100 2h3a1 1 0 100-2h-3z" clipRule="evenodd" />
-    </svg>
-  );
-
-  // Fallback shown when URL is too long for any QR level
-  const tooLongFallback = (
-    <div className="flex items-start gap-4 p-5">
-      <div className="w-[112px] h-[112px] flex-shrink-0 flex items-center justify-center rounded-lg border border-amber-200 bg-amber-50">
-        <svg viewBox="0 0 24 24" fill="none" className="w-8 h-8 text-amber-400" stroke="currentColor" strokeWidth={1.5}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z" />
-        </svg>
-      </div>
-      <div className="flex-1 min-w-0">
-        <p className="text-sm font-medium text-amber-800 mb-1">Ficha extensa demais para QR code</p>
-        <p className="text-xs text-slate-500 leading-relaxed mb-2">
-          O volume de dados excede o limite do QR code. Compartilhe o link abaixo
-          para reutilizar esta ficha em outro dispositivo.
-        </p>
-        <p className="text-[10px] text-slate-400 break-all font-mono leading-relaxed">
-          {url.slice(0, 120)}{url.length > 120 ? '…' : ''}
-        </p>
-      </div>
-    </div>
-  );
-
-  const isLocalhost = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(url);
+// ── Privacidade: consentimento para consultas online ─────────────────────────
+function PrivacyCard() {
+  const { allowOnline, setAllowOnline } = usePrivacy();
 
   return (
     <div className="rounded-xl border border-slate-200 overflow-hidden">
       <div className="flex items-center gap-2 px-5 py-3 bg-slate-50 border-b border-slate-200">
-        {qrIcon}
-        <h3 className="text-sm font-semibold text-slate-700">QR Code — Reutilizar esta ficha</h3>
+        <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 text-slate-500 flex-shrink-0">
+          <path fillRule="evenodd" d="M10 1l6 2.5V9c0 3.9-2.6 7.5-6 8.5-3.4-1-6-4.6-6-8.5V3.5L10 1zm0 5a2 2 0 00-1 3.732V12a1 1 0 102 0v-2.268A2 2 0 0010 6z" clipRule="evenodd" />
+        </svg>
+        <h3 className="text-sm font-semibold text-slate-700">Privacidade — consultas online</h3>
       </div>
-
-      {isLocalhost && (
-        <div className="flex items-start gap-2.5 px-5 py-3 bg-amber-50 border-b border-amber-200">
-          <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5">
-            <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
-          </svg>
-          <div className="flex-1 min-w-0">
-            <p className="text-xs font-semibold text-amber-800">QR code não escaneável pelo celular</p>
-            <p className="text-xs text-amber-700 leading-relaxed mt-0.5">
-              Você está acessando via <code className="bg-amber-100 px-1 rounded font-mono">localhost</code>.
-              Para gerar um QR code que funcione no celular, acesse o app pelo{' '}
-              <strong>IP da rede</strong>:
-            </p>
-            <p className="text-xs font-mono font-bold text-amber-900 mt-1 break-all">
-              {url.replace(/^(https?:\/\/)(localhost|127\.0\.0\.1)/, (_m, proto) => `${proto}192.168.0.101`)}
-            </p>
-          </div>
-        </div>
-      )}
-
-      <QRErrorBoundary fallback={tooLongFallback}>
-        <div className="flex items-start gap-5 p-5">
-          <div id="qr-svg-container" className="flex-shrink-0 p-2 bg-white border border-slate-200 rounded-lg">
-            <QRCodeSVG value={url} size={112} level="L" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-medium text-slate-700 mb-1">
-              Escaneie para reabrir esta ficha pré-preenchida
-            </p>
-            <p className="text-xs text-slate-500 leading-relaxed mb-2">
-              O QR code contém todos os dados atuais. Ao escanear, a ficha abrirá
-              pré-preenchida e campos alterados serão destacados em amarelo.
-              {isLocalhost && <span className="text-amber-600 font-medium"> (acesse pelo IP para escanear)</span>}
-            </p>
-            <button
-              type="button"
-              onClick={copyLink}
-              className={`flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border transition-all ${
-                copied
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                  : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              {copied ? (
+      <div className="p-5">
+        <label className="flex items-start gap-3 cursor-pointer">
+          <span className="relative inline-flex flex-shrink-0 mt-0.5">
+            <input
+              type="checkbox"
+              className="peer sr-only"
+              checked={allowOnline}
+              onChange={e => setAllowOnline(e.target.checked)}
+            />
+            <span className="w-10 h-6 rounded-full bg-slate-300 peer-checked:bg-blue-600 transition-colors" />
+            <span className="absolute left-0.5 top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform peer-checked:translate-x-4" />
+          </span>
+          <span className="min-w-0">
+            <span className="text-sm font-medium text-slate-700">
+              Permitir verificação online de medicamentos e análise de bula por IA
+            </span>
+            <span className="block text-xs text-slate-500 leading-relaxed mt-1">
+              {allowOnline ? (
                 <>
-                  <svg viewBox="0 0 16 16" fill="currentColor" className="w-3.5 h-3.5">
-                    <path fillRule="evenodd" d="M12.416 3.376a.75.75 0 0 1 .208 1.04l-5 7.5a.75.75 0 0 1-1.154.114l-3-3a.75.75 0 0 1 1.06-1.06l2.353 2.353 4.493-6.74a.75.75 0 0 1 1.04-.207Z" clipRule="evenodd" />
-                  </svg>
-                  Link copiado!
+                  <strong className="text-amber-600">Ativado.</strong> Nomes de medicamentos são enviados ao
+                  RxNav (NLM/NIH) e, na análise de bula, o PDF é enviado à API da Anthropic (Claude).
                 </>
               ) : (
                 <>
-                  <svg viewBox="0 0 16 16" fill="currentColor" className="w-3.5 h-3.5">
-                    <path d="M10.5 1.5A1.5 1.5 0 0 1 12 3v1h1.5A1.5 1.5 0 0 1 15 5.5v8A1.5 1.5 0 0 1 13.5 15h-7A1.5 1.5 0 0 1 5 13.5V12H3.5A1.5 1.5 0 0 1 2 10.5v-8A1.5 1.5 0 0 1 3.5 1h7ZM6.5 12v1.5h7v-8H12V10.5A1.5 1.5 0 0 1 10.5 12Zm-5-10v8H10.5V2Z" />
-                  </svg>
-                  Copiar link
+                  <strong className="text-emerald-600">Desativado.</strong> Nenhum dado do paciente sai deste
+                  dispositivo. As interações usam apenas a base clínica local (offline).
                 </>
               )}
-            </button>
-          </div>
+            </span>
+          </span>
+        </label>
+      </div>
+    </div>
+  );
+}
+
+// ── Exportar ficha para arquivo local (criptografado com PIN) ─────────────────
+function ExportFichaCard({ formData }: { formData: FormData }) {
+  const [done, setDone] = useState(false);
+  const [pin, setPin] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  async function handleDownload() {
+    setBusy(true);
+    try {
+      await downloadFicha(formData, pin.trim() || undefined);
+      setDone(true);
+      setTimeout(() => setDone(false), 2500);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const encrypted = pin.trim().length > 0;
+
+  return (
+    <div className="rounded-xl border border-slate-200 overflow-hidden">
+      <div className="flex items-center gap-2 px-5 py-3 bg-slate-50 border-b border-slate-200">
+        <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 text-slate-500 flex-shrink-0">
+          <path fillRule="evenodd" d="M10 3a.75.75 0 01.75.75v6.638l1.96-2.158a.75.75 0 111.08 1.04l-3.25 3.5a.75.75 0 01-1.08 0l-3.25-3.5a.75.75 0 111.08-1.04l1.96 2.158V3.75A.75.75 0 0110 3zm-5 12a1 1 0 100 2h10a1 1 0 100-2H5z" clipRule="evenodd" />
+        </svg>
+        <h3 className="text-sm font-semibold text-slate-700">Salvar ficha em arquivo</h3>
+      </div>
+      <div className="flex items-start gap-5 p-5">
+        <div className="flex-shrink-0 w-[72px] h-[72px] flex items-center justify-center rounded-lg border border-slate-200 bg-slate-50">
+          <svg viewBox="0 0 24 24" fill="none" className="w-8 h-8 text-slate-400" stroke="currentColor" strokeWidth={1.5}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+          </svg>
         </div>
-      </QRErrorBoundary>
+        <div className="flex-1 min-w-0">
+          <p className="text-sm font-medium text-slate-700 mb-1">
+            Baixe um arquivo desta ficha
+          </p>
+          <p className="text-xs text-slate-500 leading-relaxed mb-3">
+            Gerado localmente — nada é enviado pela internet. Defina um PIN para
+            criptografar o arquivo (AES-256); será pedido ao reabrir.
+          </p>
+
+          {/* PIN opcional (recomendado) */}
+          <div className="flex gap-2 mb-2 max-w-xs">
+            <input
+              type="password"
+              inputMode="numeric"
+              value={pin}
+              onChange={e => setPin(e.target.value)}
+              placeholder="PIN (recomendado)"
+              className="flex-1 text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-400"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleDownload}
+            disabled={busy}
+            className={`flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border transition-all disabled:opacity-50 ${
+              done
+                ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
+                : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+            }`}
+          >
+            {done ? (
+              <>
+                <svg viewBox="0 0 16 16" fill="currentColor" className="w-3.5 h-3.5">
+                  <path fillRule="evenodd" d="M12.416 3.376a.75.75 0 0 1 .208 1.04l-5 7.5a.75.75 0 0 1-1.154.114l-3-3a.75.75 0 0 1 1.06-1.06l2.353 2.353 4.493-6.74a.75.75 0 0 1 1.04-.207Z" clipRule="evenodd" />
+                </svg>
+                Arquivo baixado!
+              </>
+            ) : (
+              <>
+                <svg viewBox="0 0 16 16" fill="currentColor" className="w-3.5 h-3.5">
+                  <path d="M8 1a.75.75 0 01.75.75v6.19l1.72-1.72a.75.75 0 111.06 1.06l-3 3a.75.75 0 01-1.06 0l-3-3a.75.75 0 011.06-1.06l1.72 1.72V1.75A.75.75 0 018 1zM3 11a1 1 0 011 1v1h8v-1a1 1 0 112 0v1.5A1.5 1.5 0 0112.5 15h-9A1.5 1.5 0 012 13.5V12a1 1 0 011-1z" />
+                </svg>
+                {encrypted ? 'Baixar ficha criptografada' : 'Baixar ficha (.json)'}
+              </>
+            )}
+          </button>
+          {!encrypted && (
+            <p className="text-[11px] text-amber-600 mt-2 flex items-center gap-1">
+              <svg viewBox="0 0 16 16" fill="currentColor" className="w-3 h-3 flex-shrink-0">
+                <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l4.28 7.425c.673 1.167-.17 2.625-1.516 2.625H2.72c-1.347 0-2.189-1.458-1.515-2.625l4.28-7.425zM8 5.75a.75.75 0 01.75.75v2a.75.75 0 01-1.5 0v-2A.75.75 0 018 5.75zm0 6a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
+              </svg>
+              Sem PIN, o arquivo fica legível em texto puro (dados sensíveis).
+            </p>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -1049,7 +1061,8 @@ function NarrativeTextCard({ formData }: { formData: FormData }) {
 
 export default function DoctorSummary({ formData, onReset, onEditStep }: Props) {
   const summary = generateSummary(formData);
-  const drugState = useDrugInteractions(formData);
+  const { allowOnline } = usePrivacy();
+  const drugState = useDrugInteractions(formData, allowOnline);
   const { identification: id, medications: med } = formData;
   const { isFromScan, changedCount, isModified } = useScan();
 
@@ -1240,8 +1253,11 @@ export default function DoctorSummary({ formData, onReset, onEditStep }: Props) 
       {/* Perguntas Sugeridas */}
       <QuestionCard questions={summary.suggestedQuestions} />
 
-      {/* QR Code */}
-      <QRPrintCard formData={formData} />
+      {/* Privacidade — consultas online (opt-in) */}
+      <PrivacyCard />
+
+      {/* Salvar ficha em arquivo local (.json) */}
+      <ExportFichaCard formData={formData} />
 
       {/* Texto para Prontuário */}
       <NarrativeTextCard formData={formData} />
@@ -1300,27 +1316,22 @@ export default function DoctorSummary({ formData, onReset, onEditStep }: Props) 
             <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 flex-shrink-0">
               <path fillRule="evenodd" d="M5 4v3H4a2 2 0 00-2 2v3a2 2 0 002 2h1v2a1 1 0 002 0v-2h6v2a1 1 0 002 0v-2h1a2 2 0 002-2V9a2 2 0 00-2-2h-1V4a1 1 0 00-1-1H6a1 1 0 00-1 1zm2 0h6v3H7V4zm-1 9v-1a1 1 0 011-1h6a1 1 0 011 1v1H6z" clipRule="evenodd" />
             </svg>
-            <span>Imprimir Ficha de Anamnese</span>
+            <span>Imprimir / PDF da Anamnese</span>
           </button>
 
-          {/* Imprimir Resumo do Dentista */}
+          {/* Imprimir / Salvar PDF do Resumo do Dentista */}
           <button
             type="button"
-            onClick={() => {
-              const qrEl = document.getElementById('qr-svg-container')?.querySelector('svg');
-              const qrSvgString = qrEl ? new XMLSerializer().serializeToString(qrEl) : '';
-              printSummaryOnly(formData, {
-                drugInteractions: drugState.interactions,
-                enrichedMeds: drugState.enrichedMeds,
-                qrSvgString,
-              });
-            }}
+            onClick={() => printSummaryOnly(formData, {
+              drugInteractions: drugState.interactions,
+              enrichedMeds: drugState.enrichedMeds,
+            })}
             className="flex-1 py-2.5 px-4 bg-blue-700 text-white rounded-xl text-sm font-medium hover:bg-blue-800 transition-colors flex items-center justify-center gap-2"
           >
             <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 flex-shrink-0">
               <path fillRule="evenodd" d="M5 4v3H4a2 2 0 00-2 2v3a2 2 0 002 2h1v2a1 1 0 002 0v-2h6v2a1 1 0 002 0v-2h1a2 2 0 002-2V9a2 2 0 00-2-2h-1V4a1 1 0 00-1-1H6a1 1 0 00-1 1zm2 0h6v3H7V4zm-1 9v-1a1 1 0 011-1h6a1 1 0 011 1v1H6z" clipRule="evenodd" />
             </svg>
-            <span>Imprimir Resumo do Dentista</span>
+            <span>Imprimir / Salvar PDF</span>
           </button>
         </div>
 

@@ -8,8 +8,10 @@ import {
   RateLimitError,
   RATE_LIMIT_RETRY_MS,
 } from '../services/claudeAnalysis';
+import { usePrivacy } from '../contexts/PrivacyContext';
 
 // ── Constantes ────────────────────────────────────────────────────────────────
+// sessionStorage (não localStorage): a chave some ao fechar a aba — protege PC compartilhado.
 const API_KEY_STORAGE = 'anthropic_api_key';
 
 type Status = 'idle' | 'converting' | 'analyzing' | 'rate_limit' | 'done' | 'error';
@@ -35,9 +37,11 @@ interface Props {
 }
 
 export function BulaAnalysisPanel({ drugName, otherMedications }: Props) {
-  // Chave API
-  const [apiKey, setApiKey] = useState(() => localStorage.getItem(API_KEY_STORAGE) ?? '');
-  const [showKeyInput, setShowKeyInput] = useState(!localStorage.getItem(API_KEY_STORAGE));
+  const { allowOnline, setAllowOnline } = usePrivacy();
+
+  // Chave API — guardada por sessão (sessionStorage), nunca em localStorage
+  const [apiKey, setApiKey] = useState(() => sessionStorage.getItem(API_KEY_STORAGE) ?? '');
+  const [showKeyInput, setShowKeyInput] = useState(!sessionStorage.getItem(API_KEY_STORAGE));
   const [tempKey, setTempKey] = useState(apiKey);
 
   // Arquivo
@@ -78,7 +82,7 @@ export function BulaAnalysisPanel({ drugName, otherMedications }: Props) {
 
   const saveApiKey = () => {
     const k = tempKey.trim();
-    localStorage.setItem(API_KEY_STORAGE, k);
+    sessionStorage.setItem(API_KEY_STORAGE, k);
     setApiKey(k);
     setShowKeyInput(false);
   };
@@ -114,7 +118,7 @@ export function BulaAnalysisPanel({ drugName, otherMedications }: Props) {
   };
 
   const analyze = () => {
-    localStorage.setItem(API_KEY_STORAGE, apiKey.trim());
+    sessionStorage.setItem(API_KEY_STORAGE, apiKey.trim());
     void runAnalysis();
   };
 
@@ -163,8 +167,31 @@ export function BulaAnalysisPanel({ drugName, otherMedications }: Props) {
       </div>
 
       <div className="p-4 space-y-4 bg-white">
+        {/* ── Aviso de privacidade: recurso envia dados para fora ── */}
+        {!allowOnline && (
+          <div className="flex items-start gap-2.5 p-3 bg-amber-50 border border-amber-200 rounded-lg">
+            <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5">
+              <path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clipRule="evenodd" />
+            </svg>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-semibold text-amber-800">Consultas online desativadas</p>
+              <p className="text-xs text-amber-700 leading-relaxed mt-0.5">
+                Esta análise envia o PDF da bula e os nomes dos medicamentos do paciente para a
+                API da Anthropic (Claude). Ative para prosseguir.
+              </p>
+              <button
+                type="button"
+                onClick={() => setAllowOnline(true)}
+                className="mt-2 text-xs font-medium text-white bg-amber-600 hover:bg-amber-700 px-3 py-1.5 rounded-lg transition-colors"
+              >
+                Ativar consultas online
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* ── Chave API ── */}
-        {showKeyInput ? (
+        {allowOnline && (showKeyInput ? (
           <div className="space-y-2">
             <p className="text-xs font-semibold text-slate-600 flex items-center gap-1.5">
               <svg viewBox="0 0 20 20" fill="currentColor" className="w-3.5 h-3.5 text-slate-400">
@@ -191,7 +218,8 @@ export function BulaAnalysisPanel({ drugName, otherMedications }: Props) {
               </button>
             </div>
             <p className="text-[10px] text-slate-400 leading-relaxed">
-              A chave é armazenada apenas neste navegador e nunca enviada para terceiros.{' '}
+              A chave fica só nesta sessão do navegador (apagada ao fechar a aba) e é enviada
+              apenas à API da Anthropic para autenticar a análise.{' '}
               <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer"
                 className="text-violet-500 hover:underline">Obter chave ↗</a>
             </p>
@@ -205,10 +233,10 @@ export function BulaAnalysisPanel({ drugName, otherMedications }: Props) {
             <button type="button" onClick={() => { setTempKey(apiKey); setShowKeyInput(true); }}
               className="text-violet-500 hover:underline ml-1">alterar</button>
           </div>
-        )}
+        ))}
 
         {/* ── Zona de upload ── */}
-        {status !== 'done' && !loading && !isRateLimit && (
+        {allowOnline && status !== 'done' && !loading && !isRateLimit && (
           <>
             {!file ? (
               <div
@@ -281,7 +309,7 @@ export function BulaAnalysisPanel({ drugName, otherMedications }: Props) {
         )}
 
         {/* ── Botão analisar ── */}
-        {file && status === 'idle' && apiKey.trim() && (
+        {allowOnline && file && status === 'idle' && apiKey.trim() && (
           <button
             type="button"
             onClick={analyze}

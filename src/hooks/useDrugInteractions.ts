@@ -69,6 +69,7 @@ export interface InteractionState {
   interactions: DrugInteraction[];        // local (imediatas) + RxNav (quando disponível)
   rxnavPending: boolean;                  // RxNav ainda carregando
   rxnavError: boolean;                    // RxNav falhou (mas local OK)
+  onlineDisabled: boolean;                // consulta RxNav pulada (consentimento off)
   patientDrugs: RxDrug[];
   dentalDrugsFound: string[];
   notFound: string[];                     // Não encontrados em nenhuma fonte
@@ -81,6 +82,7 @@ const EMPTY: InteractionState = {
   interactions: [],
   rxnavPending: false,
   rxnavError: false,
+  onlineDisabled: false,
   patientDrugs: [],
   dentalDrugsFound: [],
   notFound: [],
@@ -88,7 +90,7 @@ const EMPTY: InteractionState = {
   suggestions: {},
 };
 
-export function useDrugInteractions(formData: FormData): InteractionState {
+export function useDrugInteractions(formData: FormData, allowOnline: boolean): InteractionState {
   const [state, setState] = useState<InteractionState>(EMPTY);
 
   const { medications } = formData;
@@ -119,11 +121,30 @@ export function useDrugInteractions(formData: FormData): InteractionState {
         .filter(e => e.info === null)
         .map(e => e.original);
 
+      // Sem consentimento online: usa APENAS a base clínica local.
+      // Nenhum nome de medicamento sai do dispositivo.
+      if (!allowOnline) {
+        setState({
+          status: 'done',
+          interactions: localInts,
+          rxnavPending: false,
+          rxnavError: false,
+          onlineDisabled: true,
+          patientDrugs: [],
+          dentalDrugsFound: [],
+          notFound: uncataloguedNames,
+          enrichedMeds: {},
+          suggestions: {},
+        });
+        return;
+      }
+
       setState({
         status: 'loading',
         interactions: localInts,
         rxnavPending: true,
         rxnavError: false,
+        onlineDisabled: false,
         patientDrugs: [],
         dentalDrugsFound: [],
         notFound: [],
@@ -214,6 +235,7 @@ export function useDrugInteractions(formData: FormData): InteractionState {
           interactions: allInts,
           rxnavPending: false,
           rxnavError: false,
+          onlineDisabled: false,
           patientDrugs: patientResults,
           dentalDrugsFound,
           notFound,
@@ -230,7 +252,7 @@ export function useDrugInteractions(formData: FormData): InteractionState {
 
     run();
     return () => { cancelled = true; };
-  }, [active, text]);
+  }, [active, text, allowOnline]);
 
   return state;
 }

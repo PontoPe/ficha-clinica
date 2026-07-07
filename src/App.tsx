@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { FormData, initialFormData } from './types/form';
-import { decodeQRData, getChangedFields } from './utils/qrData';
+import { getChangedFields } from './utils/fichaFile';
 import { ScanContext, ScanContextValue } from './contexts/ScanContext';
+import { PrivacyContext, ONLINE_CONSENT_KEY, readOnlineConsent } from './contexts/PrivacyContext';
 import { demoFormData } from './data/demoData';
 import StepIndicator from './components/StepIndicator';
 import Welcome from './components/steps/Welcome';
@@ -21,6 +22,10 @@ type AppStep = 'welcome' | 'form' | 'review' | 'summary';
 
 // ── Persistência ──────────────────────────────────────────────────────────────
 const STORAGE_KEY = 'ficha-clinica-v1';
+// Chaves sensíveis limpas ao encerrar/reiniciar (chave API guardada por sessão)
+const API_KEY_STORAGE = 'anthropic_api_key';
+// Expiração automática do rascunho salvo — dados de paciente não persistem indefinidamente
+const STORAGE_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas
 
 function mergeFormData(saved: Partial<FormData>): FormData {
   return {
@@ -42,6 +47,11 @@ function loadSaved(): { formData: FormData; appStep: AppStep; formStep: number }
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed?.formData) return null;
+    // Expiração automática: rascunho vencido é apagado, não recarregado.
+    if (typeof parsed.savedAt === 'number' && Date.now() - parsed.savedAt > STORAGE_TTL_MS) {
+      localStorage.removeItem(STORAGE_KEY);
+      return null;
+    }
     return { ...parsed, formData: mergeFormData(parsed.formData) };
   } catch {
     return null;
@@ -68,26 +78,25 @@ export default function App() {
   const [formStep, setFormStep] = useState(_saved?.formStep ?? 0);
   const [formData, setFormData] = useState<FormData>(_saved?.formData ?? initialFormData);
   const [returnToSummary, setReturnToSummary] = useState(false);
-  // QR scan: dados originais do QR para comparação
+  // Ficha importada de arquivo: dados originais para comparação ("editado")
   const [qrSourceData, setQrSourceData] = useState<FormData | null>(null);
 
-  // Lê ?scan= na URL uma única vez ao montar
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const scanParam = params.get('scan');
-    if (scanParam) {
-      const delta = decodeQRData(scanParam);
-      if (delta) {
-        const loaded = mergeFormData(delta);
-        setFormData(loaded);
-        setQrSourceData(loaded);
-        setAppStep('form');
-        setFormStep(0);
-        window.history.replaceState({}, '', window.location.pathname);
-        scrollTop();
-      }
-    }
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Consentimento para consultas online (RxNav/Claude). Padrão: desligado.
+  const [allowOnline, setAllowOnlineState] = useState<boolean>(readOnlineConsent);
+  function setAllowOnline(v: boolean) {
+    setAllowOnlineState(v);
+    try { sessionStorage.setItem(ONLINE_CONSENT_KEY, v ? '1' : '0'); } catch { /* ignore */ }
+  }
+
+  // Importa uma ficha de arquivo .json local (substitui o antigo fluxo de QR)
+  function handleImportFicha(delta: Partial<FormData>) {
+    const loaded = mergeFormData(delta);
+    setFormData(loaded);
+    setQrSourceData(loaded);
+    setAppStep('form');
+    setFormStep(0);
+    scrollTop();
+  }
 
   // Detecta se há progresso salvo relevante (passou da tela inicial)
   const hasSavedData = Boolean(
@@ -97,7 +106,7 @@ export default function App() {
   // Salva no localStorage sempre que mudar
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ formData, appStep, formStep }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ formData, appStep, formStep, savedAt: Date.now() }));
     } catch { /* quota excedida ou modo privado — ignora */ }
   }, [formData, appStep, formStep]);
 
@@ -143,7 +152,14 @@ export default function App() {
   function handleEditFromSummary(step: number) { setFormStep(step); setReturnToSummary(true); setAppStep('form'); scrollTop(); }
 
   function handleReset() {
-    try { localStorage.removeItem(STORAGE_KEY); } catch {}
+    // Limpa TODO dado sensível do dispositivo — protege PC compartilhado (LGPD)
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+      sessionStorage.removeItem(API_KEY_STORAGE);
+      sessionStorage.removeItem(ONLINE_CONSENT_KEY);
+    } catch { /* ignore */ }
+    setAllowOnlineState(false);
+    setQrSourceData(null);
     setFormData(initialFormData);
     setAppStep('welcome');
     setFormStep(0);
@@ -162,7 +178,7 @@ export default function App() {
   const showNav = appStep === 'form' || appStep === 'review';
 
   const renderStep = () => {
-    if (appStep === 'welcome') return <Welcome onStart={handleStart} onDemo={handleDemoLoad} hasSavedData={hasSavedData} onResume={handleResume} />;
+    if (appStep === 'welcome') return <Welcome onStart={handleStart} onDemo={handleDemoLoad} hasSavedData={hasSavedData} onResume={handleResume} onImport={handleImportFicha} />;
     if (appStep === 'review') return <Review formData={formData} onEditStep={handleGoToStep} />;
     if (appStep === 'summary') return <DoctorSummary formData={formData} onReset={handleReset} onEditStep={handleEditFromSummary} />;
 
@@ -189,6 +205,7 @@ export default function App() {
   };
 
   return (
+    <PrivacyContext.Provider value={{ allowOnline, setAllowOnline }}>
     <ScanContext.Provider value={scanCtx}>
     <div className="min-h-screen bg-slate-50">
       {/* Header */}
@@ -230,7 +247,7 @@ export default function App() {
             <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 flex-shrink-0 text-amber-500">
               <path fillRule="evenodd" d="M3 4a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H4a1 1 0 01-1-1V4zm2 2V5h1v1H5zm-2 7a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1H4a1 1 0 01-1-1v-3zm2 2v-1h1v1H5zm7-12a1 1 0 011-1h3a1 1 0 011 1v3a1 1 0 01-1 1h-3a1 1 0 01-1-1V4zm2 2V5h1v1h-1zM9 9a1 1 0 000 2h1a1 1 0 100-2H9zm4 0a1 1 0 000 2h1v1a1 1 0 102 0v-1h1a1 1 0 100-2h-1V9a1 1 0 10-2 0v1h-1V9zm1 4a1 1 0 100 2h3a1 1 0 100-2h-3z" clipRule="evenodd" />
             </svg>
-            <span className="font-semibold">Ficha carregada via QR Code.</span>
+            <span className="font-semibold">Ficha carregada de arquivo.</span>
             <span className="opacity-75">Revise e edite os dados. Campos alterados serão destacados.</span>
             {scanCtx.changedCount > 0 && (
               <span className="ml-auto font-semibold text-amber-700 bg-amber-200 px-2 py-0.5 rounded-full">
@@ -277,5 +294,6 @@ export default function App() {
       </main>
     </div>
     </ScanContext.Provider>
+    </PrivacyContext.Provider>
   );
 }

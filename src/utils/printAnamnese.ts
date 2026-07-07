@@ -8,7 +8,6 @@ import { EnrichedMedInfo } from '../hooks/useDrugInteractions';
 
 export interface PrintExtras {
   drugInteractions?: DrugInteraction[];
-  qrSvgString?: string;
   enrichedMeds?: Record<string, EnrichedMedInfo>;
 }
 
@@ -453,7 +452,6 @@ function buildPart2Body(fd: FormData, extras?: PrintExtras, pageBreak = false): 
     : [];
   const anesthProfileAlerts = getProfileAlerts(fd);
   const drugInteractions = extras?.drugInteractions ?? [];
-  const qrSvgString = extras?.qrSvgString ?? '';
   const enrichedMeds = extras?.enrichedMeds ?? {};
 
   const anesthEvaluations = ANESTHETICS.map(a => evaluateAnesthetic(a.id, fd)).filter(Boolean) as NonNullable<ReturnType<typeof evaluateAnesthetic>>[];
@@ -589,18 +587,6 @@ function buildPart2Body(fd: FormData, extras?: PrintExtras, pageBreak = false): 
     <ul style="font-size:9.5pt;margin:4pt 0 0 16pt;color:#333;line-height:1.8;">
       ${summary.suggestedQuestions.map(q => `<li>${esc(q)}</li>`).join('')}
     </ul>` : ''}
-
-    ${qrSvgString ? `
-    ${sectionTitle('', 'QR Code — Reutilizar esta Ficha')}
-    <div style="display:flex;align-items:flex-start;gap:16pt;margin-top:6pt;">
-      <div style="border:1pt solid #ccc;border-radius:4pt;padding:6pt;background:#fff;flex-shrink:0;">
-        ${qrSvgString}
-      </div>
-      <p style="font-size:9pt;color:#555;line-height:1.6;margin-top:4pt;">
-        Escaneie este QR code para reabrir a ficha pré-preenchida em outro dispositivo.<br>
-        Campos alterados serão destacados em amarelo para revisão.
-      </p>
-    </div>` : ''}
 
     <div style="margin-top:20pt;padding-top:10pt;border-top:1pt dotted #bbb;font-size:8.5pt;color:#888;line-height:1.5;">
       Resumo gerado automaticamente pela Ficha Clínica Inteligente com base nas respostas do questionário pré-consulta.

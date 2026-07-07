@@ -1,11 +1,39 @@
+import { useRef, useState } from 'react';
+import { FormData } from '../../types/form';
+import { readFichaFromFile } from '../../utils/fichaFile';
+
 interface Props {
   onStart: () => void;
   onDemo: () => void;
   hasSavedData?: boolean;
   onResume?: () => void;
+  onImport?: (delta: Partial<FormData>) => void;
 }
 
-export default function Welcome({ onStart, onDemo, hasSavedData, onResume }: Props) {
+export default function Welcome({ onStart, onDemo, hasSavedData, onResume, onImport }: Props) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [importError, setImportError] = useState('');
+  const [pinFile, setPinFile] = useState<File | null>(null);  // arquivo criptografado aguardando PIN
+  const [pin, setPin] = useState('');
+
+  async function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const f = e.target.files?.[0];
+    if (f) e.target.value = '';           // permite reimportar o mesmo arquivo
+    if (!f) return;
+    setImportError(''); setPinFile(null); setPin('');
+    const res = await readFichaFromFile(f);
+    if (res.ok) { onImport?.(res.data); return; }
+    if (res.reason === 'need-pin') { setPinFile(f); return; }   // pede PIN
+    setImportError('Arquivo inválido ou corrompido. Selecione um arquivo exportado por este app.');
+  }
+
+  async function submitPin() {
+    if (!pinFile || !pin) return;
+    const res = await readFichaFromFile(pinFile, pin);
+    if (res.ok) { setPinFile(null); setPin(''); onImport?.(res.data); return; }
+    setImportError(res.reason === 'bad-pin' ? 'PIN incorreto. Tente novamente.' : 'Arquivo inválido.');
+  }
+
   return (
     <div className="py-2">
       <div className="text-center mb-8">
@@ -90,6 +118,65 @@ export default function Welcome({ onStart, onDemo, hasSavedData, onResume }: Pro
           Iniciar Preenchimento
         </button>
       )}
+
+      {/* Importar ficha de arquivo local (.json) — substitui o antigo QR Code */}
+      <div className="border-t border-slate-100 pt-4 mb-4">
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          className="w-full flex items-center justify-center gap-2 bg-white border border-slate-300 text-slate-700 py-3 rounded-xl text-sm font-medium hover:bg-slate-50 transition-colors"
+        >
+          <svg viewBox="0 0 20 20" fill="currentColor" className="w-4 h-4 flex-shrink-0 text-slate-400">
+            <path fillRule="evenodd" d="M10 3a.75.75 0 01.75.75v6.638l1.96-2.158a.75.75 0 111.08 1.04l-3.25 3.5a.75.75 0 01-1.08 0l-3.25-3.5a.75.75 0 111.08-1.04l1.96 2.158V3.75A.75.75 0 0110 3zm-5 12a1 1 0 100 2h10a1 1 0 100-2H5z" clipRule="evenodd" />
+          </svg>
+          Importar ficha de arquivo (.json)
+        </button>
+        <p className="text-[11px] text-slate-400 text-center mt-2 leading-relaxed">
+          Reabra uma ficha salva anteriormente. O arquivo é lido localmente — nada é enviado pela internet.
+        </p>
+
+        {/* Arquivo criptografado → pede PIN */}
+        {pinFile && (
+          <div className="mt-3 p-3 bg-slate-50 border border-slate-200 rounded-lg">
+            <p className="text-xs font-medium text-slate-600 mb-2 flex items-center gap-1.5">
+              <svg viewBox="0 0 20 20" fill="currentColor" className="w-3.5 h-3.5 text-slate-400">
+                <path fillRule="evenodd" d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z" clipRule="evenodd" />
+              </svg>
+              Ficha protegida — digite o PIN
+            </p>
+            <div className="flex gap-2">
+              <input
+                type="password"
+                inputMode="numeric"
+                value={pin}
+                onChange={e => { setPin(e.target.value); setImportError(''); }}
+                onKeyDown={e => e.key === 'Enter' && pin && submitPin()}
+                placeholder="PIN"
+                className="flex-1 text-sm px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-400"
+              />
+              <button
+                type="button"
+                onClick={submitPin}
+                disabled={!pin}
+                className="text-sm px-4 py-2 bg-blue-700 text-white rounded-lg disabled:opacity-40 hover:bg-blue-800 transition-colors font-medium"
+              >
+                Abrir
+              </button>
+            </div>
+          </div>
+        )}
+
+        {importError && (
+          <p className="text-xs text-red-600 text-center mt-2">{importError}</p>
+        )}
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          onChange={handleFile}
+        />
+      </div>
 
       <div className="text-center">
         <button
