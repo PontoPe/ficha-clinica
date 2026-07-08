@@ -906,7 +906,10 @@ function ExportFichaCard({ formData }: { formData: FormData }) {
     }
   }
 
-  const encrypted = pin.trim().length > 0;
+  const trimmed = pin.trim();
+  const encrypted = trimmed.length > 0;
+  // PIN curto cai em força bruta offline mesmo com PBKDF2 — exigir ≥ 6
+  const pinTooShort = encrypted && trimmed.length < 6;
 
   return (
     <div className="rounded-xl border border-slate-200 overflow-hidden">
@@ -931,22 +934,30 @@ function ExportFichaCard({ formData }: { formData: FormData }) {
             criptografar o arquivo (AES-256); será pedido ao reabrir.
           </p>
 
-          {/* PIN opcional (recomendado) */}
+          {/* PIN opcional (recomendado) — mínimo 6 caracteres */}
           <div className="flex gap-2 mb-2 max-w-xs">
             <input
               type="password"
-              inputMode="numeric"
               value={pin}
               onChange={e => setPin(e.target.value)}
-              placeholder="PIN (recomendado)"
-              className="flex-1 text-xs px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-400"
+              placeholder="PIN — mín. 6 caracteres (recomendado)"
+              className={`flex-1 text-xs px-3 py-2 border rounded-lg focus:outline-none focus:ring-1 ${
+                pinTooShort
+                  ? 'border-amber-300 focus:ring-amber-400'
+                  : 'border-slate-200 focus:ring-blue-400'
+              }`}
             />
           </div>
+          {pinTooShort && (
+            <p className="text-[11px] text-amber-600 mb-2">
+              PIN muito curto — use pelo menos 6 caracteres. Uma palavra + números é fácil de lembrar e bem mais difícil de quebrar.
+            </p>
+          )}
 
           <button
             type="button"
             onClick={handleDownload}
-            disabled={busy}
+            disabled={busy || pinTooShort}
             className={`flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border transition-all disabled:opacity-50 ${
               done
                 ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
